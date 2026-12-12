@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Lua 5.4 and luacheck
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4 lua-check
+
+      - name: Check Lua syntax
+        run: |
+          find reframework -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+
+      - name: Run luacheck
+        run: luacheck reframework
+
+  package:
+    needs: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build mod folder
+        run: |
+          mkdir -p dist/PermanentThirdWirebug
+          cp -r reframework modinfo.ini README.md LICENSE dist/PermanentThirdWirebug/
+
+      # The downloaded artifact is a zip that holds the PermanentThirdWirebug folder.
+      - name: Upload mod package
+        uses: actions/upload-artifact@v4
+        with:
+          name: PermanentThirdWirebug
+          path: dist/
