@@ -23,6 +23,9 @@ jobs:
       - name: Run luacheck
         run: luacheck reframework
 
+      - name: Run tests
+        run: lua5.4 tests/test_mod.lua reframework/autorun/permanent_third_wirebug.lua
+
   package:
     needs: lint
     runs-on: ubuntu-latest
