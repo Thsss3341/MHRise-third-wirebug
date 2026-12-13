@@ -124,6 +124,90 @@ re.on_pre_application_entry("UpdateBehavior", function()
     record_values(player, "after")
 end)
 
+-- Field scanner (debug): lists every field whose name contains "wire" on the
+-- player's type and all of its parent types, plus PlayerManager, with the
+-- current values. Used to find the real name of the bonus wirebug field.
+local DUMP_PATH = "permanent_third_wirebug_dump.json"
+local last_scan = nil
+local last_dump_message = ""
+
+local function value_to_string(value)
+    if value == nil then
+        return "nil"
+    end
+    local value_type = type(value)
+    if value_type == "number" or value_type == "boolean" or value_type == "string" then
+        return tostring(value)
+    end
+    -- Managed objects (arrays, classes): show their type instead of an address.
+    local ok, name = pcall(function()
+        return value:get_type_definition():get_full_name()
+    end)
+    if ok and name ~= nil then
+        return "<" .. name .. ">"
+    end
+    return tostring(value)
+end
+
+local function scan_object(obj, out_fields, out_methods)
+    local td = obj:get_type_definition()
+    while td ~= nil do
+        local owner = td:get_full_name()
+
+        for _, field in ipairs(td:get_fields()) do
+            local name = field:get_name()
+            if name:lower():find("wire", 1, true) then
+                local entry = {
+                    owner = owner,
+                    name = name,
+                    type = field:get_type():get_full_name(),
+                    static = field:is_static(),
+                }
+                local ok, value = pcall(field.get_data, field, field:is_static() and nil or obj)
+                entry.value = ok and value_to_string(value) or ("error: " .. tostring(value))
+                table.insert(out_fields, entry)
+            end
+        end
+
+        for _, method in ipairs(td:get_methods()) do
+            local name = method:get_name()
+            local lower = name:lower()
+            if lower:find("wirenum", 1, true) or lower:find("wild", 1, true) then
+                table.insert(out_methods, owner .. "." .. name)
+            end
+        end
+
+        td = td:get_parent_type()
+    end
+end
+
+local function scan_wire_members()
+    local result = { player_fields = {}, player_methods = {}, manager_fields = {}, manager_methods = {} }
+
+    local player_manager = sdk.get_managed_singleton("snow.player.PlayerManager")
+    if player_manager ~= nil then
+        scan_object(player_manager, result.manager_fields, result.manager_methods)
+        local player = player_manager:call("findMasterPlayer")
+        if player ~= nil then
+            result.player_type = player:get_type_definition():get_full_name()
+            scan_object(player, result.player_fields, result.player_methods)
+        end
+    end
+
+    return result
+end
+
+local function save_dump()
+    local ok, result = pcall(scan_wire_members)
+    if not ok then
+        last_dump_message = "Scan failed: " .. tostring(result)
+        return
+    end
+    last_scan = result
+    json.dump_file(DUMP_PATH, result)
+    last_dump_message = "Saved " .. #result.player_fields .. " player fields to reframework\\data\\" .. DUMP_PATH
+end
+
 -- Settings in the REFramework menu (press Insert in game to open it).
 re.on_draw_ui(function()
     if imgui.tree_node(MOD_NAME) then
@@ -143,6 +227,20 @@ re.on_draw_ui(function()
             imgui.text("_HunterWireNumAddTime (before / after): "
                 .. debug_info.add_time_before .. " / " .. debug_info.add_time_after)
             imgui.text("Last error: " .. debug_info.last_error)
+
+            imgui.text(" ")
+            if imgui.button("Scan wirebug fields and save to file") then
+                save_dump()
+            end
+            if last_dump_message ~= "" then
+                imgui.text(last_dump_message)
+            end
+            if last_scan ~= nil then
+                imgui.text("Player type: " .. tostring(last_scan.player_type))
+                for _, f in ipairs(last_scan.player_fields) do
+                    imgui.text(f.name .. " (" .. f.type .. ") = " .. f.value)
+                end
+            end
             imgui.tree_pop()
         end
 
