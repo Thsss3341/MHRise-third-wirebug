@@ -1,22 +1,27 @@
 -- Permanent Third Wirebug
 -- REFramework script for Monster Hunter Rise: Sunbreak (also works on base Rise)
 --
--- Keeps the bonus (third) wirebug, the one you normally get from a golden or
--- ruby wirebug, active at all times, and stops its timer from running out.
+-- Gives you the third wirebug that you normally get for a while by picking up
+-- a wild (normal) wirebug in a quest, and keeps its timer from running out.
 --
 -- This script was written by an AI (Claude, by Anthropic). See README.md.
 -- License: MIT (see LICENSE).
 
 local MOD_NAME = "Permanent Third Wirebug"
+local MOD_VERSION = "1.0.0"
 local CONFIG_PATH = "permanent_third_wirebug.json"
 
--- How many bonus wirebugs to grant. The game shows at most one extra wirebug.
+-- Field names on snow.player.PlayerBase, found with the field scanner below.
+-- Picking up a wild wirebug sets WILD_NUM_FIELD to 1 and starts the timer.
+local WILD_NUM_FIELD = "<HunterWireWildNum>k__BackingField"
+local ADD_TIME_FIELD = "_HunterWireNumAddTime"
+
+-- The game allows one extra wirebug.
 local BONUS_WIREBUG_COUNT = 1
 
--- The bonus wirebug timer counts down in frames (60 per second). A golden
--- wirebug normally lasts about 90 seconds (5400 frames). We keep the timer
--- above that value, so it never reaches zero.
-local BONUS_WIREBUG_TIME = 7200.0
+-- The timer counts down in frames (60 per second). A wild wirebug starts it at
+-- about 5400 (90 seconds). We keep it at that value, so it never runs out.
+local BONUS_WIREBUG_TIME = 5400.0
 
 local config = {
     enabled = true,
@@ -77,26 +82,36 @@ local function read_field(player, name)
 end
 
 local function record_values(player, suffix)
-    debug_info["wild_num_" .. suffix] = read_field(player, "_HunterWireWildNum")
-    debug_info["add_time_" .. suffix] = read_field(player, "_HunterWireNumAddTime")
+    debug_info["wild_num_" .. suffix] = read_field(player, WILD_NUM_FIELD)
+    debug_info["add_time_" .. suffix] = read_field(player, ADD_TIME_FIELD)
+end
+
+-- When the game gives you a wild wirebug it also adds the third wirebug to the
+-- HUD. Do the same when the script grants it, if the game has that method.
+local function show_bonus_wirebug_on_hud(player)
+    local method = player:get_type_definition():get_method("addHunterWireWildUI")
+    if method ~= nil and method:get_num_params() == 0 then
+        method:call(player)
+    end
 end
 
 -- Some player types (for example the one used in the lobby) do not have the
--- wirebug fields. Reading a field that does not exist raises an error, so the
--- caller wraps this in pcall.
+-- wirebug fields; get_field then returns nil and nothing is changed. The
+-- caller wraps this in pcall, in case a game update changes these types.
 local function refresh_bonus_wirebug(player)
-    local wild_num = player:get_field("_HunterWireWildNum")
+    local wild_num = player:get_field(WILD_NUM_FIELD)
     if wild_num == nil then
         return
     end
 
     if wild_num < BONUS_WIREBUG_COUNT then
-        player:set_field("_HunterWireWildNum", BONUS_WIREBUG_COUNT)
+        player:set_field(WILD_NUM_FIELD, BONUS_WIREBUG_COUNT)
+        show_bonus_wirebug_on_hud(player)
     end
 
-    local add_time = player:get_field("_HunterWireNumAddTime")
+    local add_time = player:get_field(ADD_TIME_FIELD)
     if add_time ~= nil and add_time < BONUS_WIREBUG_TIME then
-        player:set_field("_HunterWireNumAddTime", BONUS_WIREBUG_TIME)
+        player:set_field(ADD_TIME_FIELD, BONUS_WIREBUG_TIME)
     end
 end
 
@@ -216,15 +231,16 @@ re.on_draw_ui(function()
             config.enabled = value
             save_config()
         end
-        imgui.text("The bonus wirebug never expires while this is on.")
+        imgui.text("The third wirebug never expires while this is on.")
+        imgui.text("Version " .. MOD_VERSION)
 
         if imgui.tree_node("Debug info") then
             imgui.text("Game updates seen: " .. tostring(debug_info.updates))
             imgui.text("PlayerManager: " .. debug_info.player_manager)
             imgui.text("Player: " .. debug_info.player)
-            imgui.text("_HunterWireWildNum (before / after): "
+            imgui.text("HunterWireWildNum (before / after): "
                 .. debug_info.wild_num_before .. " / " .. debug_info.wild_num_after)
-            imgui.text("_HunterWireNumAddTime (before / after): "
+            imgui.text("HunterWireNumAddTime (before / after): "
                 .. debug_info.add_time_before .. " / " .. debug_info.add_time_after)
             imgui.text("Last error: " .. debug_info.last_error)
 
